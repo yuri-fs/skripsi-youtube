@@ -1,0 +1,50 @@
+name: smoke-test
+on:
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      YT_API_KEY: ${{ secrets.YT_API_KEY }}
+      TIDB_HOST: ${{ secrets.TIDB_HOST }}
+      TIDB_PORT: ${{ secrets.TIDB_PORT }}
+      TIDB_USER: ${{ secrets.TIDB_USER }}
+      TIDB_PASSWORD: ${{ secrets.TIDB_PASSWORD }}
+      TIDB_DATABASE: ${{ secrets.TIDB_DATABASE }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+    steps:
+      - name: YouTube API
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" "https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${YT_API_KEY}")
+          echo "YouTube HTTP $code"
+          test "$code" = "200"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: TiDB
+        run: |
+          pip install -q pymysql
+          python - <<'EOF'
+          import os, pymysql
+          c = pymysql.connect(
+              host=os.environ["TIDB_HOST"],
+              port=int(os.environ["TIDB_PORT"]),
+              user=os.environ["TIDB_USER"],
+              password=os.environ["TIDB_PASSWORD"],
+              database=os.environ["TIDB_DATABASE"],
+              ssl_ca="/etc/ssl/certs/ca-certificates.crt",
+              ssl_verify_identity=True,
+          )
+          cur = c.cursor()
+          cur.execute("SELECT 1")
+          print("TiDB OK", cur.fetchone())
+          EOF
+
+      - name: Discord
+        run: |
+          curl -s -H "Content-Type: application/json" \
+            -d '{"content":"Smoke test GitHub Actions OK"}' "$DISCORD_WEBHOOK_URL"
